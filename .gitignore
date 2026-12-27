@@ -1,0 +1,23 @@
+﻿# ---- IDE ----
+.idea/
+.vscode/
+*.iml
+
+# ---- 大数据文件（GitHub 100MB 限制）----
+creditcard.csv
+*.parquet
+*.h5
+*.pkl
+*.joblib
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+.ipynb_checkpoints/
+
+# ---- 系统与密钥 ----
+.DS_Store
+Thumbs.db
+.env
