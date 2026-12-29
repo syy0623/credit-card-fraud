@@ -1,0 +1,4 @@
+split,rows,fraud_count,fraud_ratio,unique_duplicate_groups,original_train_rows,train_sample_cap
+train,170908,297,0.0017377770496407423,170235,170908,None
+validation,56980,96,0.0016848016848016849,56745,170908,None
+test,56919,99,0.0017393137616613082,56746,170908,None

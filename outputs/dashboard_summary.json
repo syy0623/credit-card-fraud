@@ -1,0 +1,14 @@
+{
+  "selected_experiment": "E5_XGB_none",
+  "selected_thresholds": {
+    "high_recall": 0.0003517981624463574,
+    "balanced_f1": 0.5,
+    "high_precision": 0.5
+  },
+  "dataset": {
+    "rows": 284807,
+    "fraud_count": 492,
+    "fraud_ratio": 0.001727485630620034,
+    "duplicate_rows": 1081
+  }
+}

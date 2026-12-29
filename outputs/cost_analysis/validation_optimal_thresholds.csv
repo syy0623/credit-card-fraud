@@ -1,0 +1,4 @@
+scenario,C_FN,C_FP,threshold,FN,FP,assumed_cost
+risk_priority,100,1,0.0034396814182401365,18,302,2102.0
+balanced,10,1,0.5,28,12,292.0
+false_positive_sensitive,1,1,0.5,28,12,40.0

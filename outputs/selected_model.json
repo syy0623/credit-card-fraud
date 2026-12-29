@@ -1,0 +1,4 @@
+{
+  "selection_metric": "validation_AP",
+  "selected_experiment": "E5_XGB_none"
+}

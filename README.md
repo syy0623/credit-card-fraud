@@ -1,93 +1,139 @@
-# Credit Card Fraud Detection & Risk Analytics
+# Credit Card Fraud Detection & Risk Threshold Analytics
 
-> 面向 **数据分析 / 数据开发** 方向的风控数据分析项目：用一套防泄漏的流程完成
-> 「数据理解 → 不平衡处理 → 建模 → 评估 → 阈值选择 → 风控运营建议」。
+**Interactive dashboard:** https://syy0623.github.io/credit-card-fraud/
 
-## 项目背景
+基于 Kaggle 公开脱敏信用卡交易数据的离线研究项目。围绕一条完整的分析链路展开：
 
-交易欺诈是信用卡行业主要的贷后风险之一。本项目基于公开脱敏交易数据构建欺诈识别模型，
-并把它落到**风控运营决策**上：如何选择拦截阈值、如何在「漏判（放走欺诈）」与
-「误判（误冻正常交易）」之间权衡、用什么指标线上监控。
+**数据质量检查 → 类别不平衡处理 → 模型实验对比 → 欺诈识别评估 → 风险阈值选择 → 假设成本分析 → Top-K 人工审核容量模拟。**
 
-## 目录结构
+> 本项目使用公开脱敏数据，不是银行生产数据。V1–V28 为 PCA 脱敏特征，不应解释为具体业务字段。本项目不包含线上部署、真实交易拦截、线上 A/B 测试或生产监控。
 
+## 1. 在线可视化看板
+
+项目通过 GitHub Pages 展示独立交互式 HTML 看板：
+
+- 数据画像：交易类别分布、重复记录、训练/验证/测试集分布。
+- 模型实验：7 组模型方案的测试集 AP、ROC-AUC 和指标明细。
+- 风险阈值：验证集 Precision、Recall、F1 曲线，以及测试集策略对比和混淆矩阵。
+- 成本与审核：不同假设成本情景、Top-K 审核容量与命中表现。
+
+看板由 `src/dashboard.py` 根据 `outputs/` 中的实验结果生成到 `docs/index.html`。GitHub Pages 使用 `main` 分支的 `/docs` 目录发布。图表由 Plotly CDN 加载，因此访问在线页面时需要网络连接。
+
+## 2. 数据集
+
+数据集：Kaggle *Credit Card Fraud Detection*。完整数据通常为 284,807 笔交易、31 个字段，其中欺诈交易 492 笔，欺诈比例约 0.1727%。
+
+请从 Kaggle 下载 `creditcard.csv` 并放在项目根目录。原始数据文件已加入 `.gitignore`，不建议上传到 GitHub。
+
+字段包括 `Time`、`Amount`、`V1`–`V28` 和 `Class`。`Class=1` 表示欺诈，`Class=0` 表示正常。`Time` 表示相对首笔交易的经过秒数，派生特征 `ElapsedHour` 表示经过小时数，不代表一天中的具体时刻。
+
+项目统计完全重复记录及重复特征组合的标签冲突，但不自动删除重复记录。相同特征值不足以单独证明两笔交易是无效重复。
+
+## 3. 研究设计
+
+### 3.1 分组数据划分与防泄漏
+
+采用近似分层的 60% / 20% / 20% 训练、验证、测试集划分。对完全相同的特征行生成相同分组 ID，并以组为单位划分，避免完全重复特征跨集合。标签冲突组保留原始标签，分组分层时以组内是否包含欺诈标签作为近似分层标签。标准化器只在训练集拟合；欠采样和 SMOTE 只作用于训练集；验证集和测试集保留原始分布。
+
+### 3.2 对照实验
+
+| 实验 | 模型 | 不平衡处理 |
+|---|---|---|
+| E1 | Logistic Regression | 不采样 |
+| E2 | Logistic Regression | class_weight='balanced' |
+| E3 | Logistic Regression | Random Under-Sampling |
+| E4 | Logistic Regression | SMOTE（目标少数类/多数类比例 0.10） |
+| E5 | XGBoost | 不采样 |
+| E6 | XGBoost | scale_pos_weight |
+| E7 | XGBoost | SMOTE（目标少数类/多数类比例 0.10） |
+
+XGBoost 使用 60 棵树、最大深度 3、学习率 0.05、hist tree method。所有实验使用固定随机种子 42。模型方案依据验证集 Average Precision（AP）选择，不依据测试集指标选择。
+
+### 3.3 评价指标
+
+AP（Average Precision）、ROC-AUC、Precision、Recall、F1、Specificity、Balanced Accuracy、MCC 和混淆矩阵。由于正类极少，不以 Accuracy 作为主要判断依据。AP 是 `average_precision_score` 的结果，不与梯形积分形式的 PR-AUC 混称。
+
+### 3.4 阈值与成本分析
+
+阈值策略只在验证集上选择：高召回（Recall 目标 0.90）、F1 平衡策略、高精确率（Precision 目标 0.50）。选定阈值后再在测试集评估。若验证集无法达到目标，程序会选择最接近目标的可行策略，需结合输出结果判断目标是否实际达成。
+
+成本分析使用假设权重：漏报成本 `C_FN` 和误报成本 `C_FP`。这些权重不是实际银行损失或人工审核成本。Top-K 分析模拟有限审核名额下的排序效果，不代表真实业务容量。
+
+## 4. 当前完整数据实验结果
+
+以下结果由本项目当前代码对完整数据重新运行生成。模型选择依据为验证集 AP，当前选中方案为 `E5_XGB_none`。测试集 AP 为 **0.8017**，ROC-AUC 为 **0.9845**。其他指标和阈值策略以 `outputs/model_metrics.csv`、`outputs/threshold_analysis/` 为准。
+
+注意：这些结果是离线公开数据实验，不代表真实银行风控效果。训练数据中的重复特征分组已隔离，但随机切分仍不能完全代表未来时间分布变化。
+
+## 5. 项目结构
+
+```text
+credit-card-fraud/
+├── src/
+│   ├── data_validation.py
+│   ├── analysis.py
+│   ├── experiment.py
+│   └── dashboard.py
+├── tests/
+│   └── test_core.py
+├── notebooks/
+│   └── fraud_analysis.ipynb
+├── archive/                 # 历史实验版本
+├── outputs/                 # 自动生成的报告、表格和图表
+├── docs/
+│   └── index.html            # GitHub Pages 展示入口
+├── fraud_pipeline.py         # 主入口
+└── requirements.txt
 ```
-信用卡反欺诈/
-├── creditcard.csv                 # 数据源（284,807 行 × 31 列，Kaggle 公开脱敏数据）
-├── fraud_analysis.ipynb           # 主线 notebook（已完成，含真实运行输出）
-├── fraud_pipeline.py              # 可复现的建模脚本（控制台输出指标 + 导出曲线图）
-├── README.md                      # 本说明
-├── outputs/                       # 脚本产出的图表
-└── archive/                       # 早期版本 notebook（归档，保留过程）
-    ├── xgboost_v1.ipynb
-    ├── logistic_undersampling_v1.ipynb
-    └── eda_logistic_v1.ipynb
-```
 
-## 数据说明
-
-- 规模：284,807 笔交易，31 个字段。
-- `Class`：0 = 正常，1 = 欺诈，欺诈占比约 **0.17%**（严重不平衡）。
-- 字段：`Time`（距首笔交易秒数）、`V1`–`V28`（经 PCA 变换并脱敏的主成分）、
-  `Amount`（交易金额）、`Class`（标签）。
-- 质量：无缺失值；存在 1,081 条完全重复记录（约 0.38%，为数据集已知情况）。
-
-## 方法：不平衡处理与防泄漏原则
-
-对比两种主流方案：
-1. **随机下采样**：从多数类抽样，使训练集正常/欺诈 ≈ 1:1；
-2. **SMOTE 过采样**：对训练集少数类合成新样本。
-
-**防泄漏的关键约束（本项目严格遵守）：**
-- SMOTE / 下采样**只作用于训练集**，测试集保持原始真实分布；
-- 标准化参数（均值/方差）用训练集拟合后再变换测试集；
-- 分类阈值只基于训练/验证集选择，**不用测试集调阈值**。
-
-> 早期版本 `archive/eda_logistic_v1.ipynb` 曾「先对全量数据 SMOTE、再切分训练/测试集」，
-> 导致测试集被合成样本污染、指标虚高；主线 notebook 已修正。
-> 早期 `archive/xgboost_v1.ipynb` 曾用**硬标签**（0/1）计算 ROC-AUC，
-> 主线 notebook 已改为用 `predict_proba` 的**预测概率**计算。
-
-## 核心结果（主线 notebook 真实运行）
-
-测试集为原始不平衡分布（85,443 笔，按 `stratify` 划分）：
-
-| 模型 | ROC-AUC | PR-AUC | Precision | Recall | F1 |
-|---|---|---|---|---|---|
-| 逻辑回归（下采样训练） | 0.9591 | 0.6292 | 0.0146 | 0.8919 | 0.0287 |
-| XGBoost（SMOTE 训练） | **0.9702** | **0.7465** | 0.0914 | 0.8716 | 0.1655 |
-
-> 注：默认 0.5 阈值下 Precision 偏低，是因为测试集欺诈占比极低（0.17%）。
-> 这正是需要**按业务调阈值**的原因。以 XGBoost 为例：
-
-| 阈值 | Precision | Recall | F1 | 漏判 FN | 误判 FP |
-|---|---|---|---|---|---|
-| 0.50 | 0.091 | 0.872 | 0.165 | 19 | 1,282 |
-| 0.90 | 0.567 | 0.804 | 0.665 | 29 | 91 |
-
-提高阈值可大幅提升 Precision（减少误拦正常交易），代价是漏判略增——
-阈值选择本质是**业务成本权衡**。
-
-## 结论与风控运营建议
-
-1. 数据严重不平衡，评估应看 **PR-AUC / Recall**，不能只看 Accuracy。
-2. 两种方案均可识别欺诈，XGBoost 的 ROC-AUC 与 PR-AUC 整体更优。
-3. **分层拦截**：高概率区间直接拦截，中间区间触发人工复核 / 二次验证。
-4. 以「Recall 保底 + Precision 优化」选阈值，量化漏判与误判成本后再定。
-5. 上线后持续监控 PR-AUC、Recall、拦截率与客诉率，防止分布漂移导致失效。
-
-## 运行方式
+## 6. 本地运行
 
 ```bash
-pip install pandas numpy matplotlib seaborn scikit-learn imbalanced-learn xgboost
+python -m venv .venv
+# Windows PowerShell: .venv\\Scripts\\Activate.ps1
+# macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
 
-# 方式一：直接运行工程脚本（控制台打印指标，曲线图保存到 outputs/）
-python fraud_pipeline.py
+# 将 Kaggle 下载的 creditcard.csv 放在项目根目录
+python fraud_pipeline.py --data creditcard.csv --output outputs
 
-# 方式二：在 creditcard.csv 同目录打开 fraud_analysis.ipynb 顺序运行，查看完整分析过程
+# 可选：快速试运行；截断训练集的结果仅用于运行检查，不作为完整实验结论
+python fraud_pipeline.py --data creditcard.csv --output outputs --max-train-samples 50000
+
+python -m pytest -q
 ```
 
-## 项目局限
+运行完成后，脚本会自动生成 `docs/index.html`。本地预览：
 
-特征已 PCA 脱敏，缺少用户/商户/设备等维度；仅离线评估，未做线上 A/B；
-数据为公开脱敏数据集，结论仅代表该数据集场景。
+```bash
+python -m http.server 8000
+```
+
+浏览器打开 `http://localhost:8000/docs/`。
+
+## 7. 发布到 GitHub Pages
+
+1. 将项目推送到 GitHub 仓库 `syy0623/credit-card-fraud`。
+2. 打开仓库 **Settings → Pages**。
+3. 在 **Build and deployment** 中选择 **Deploy from a branch**。
+4. Branch 选择 `main`，目录选择 `/docs`，点击 **Save**。
+5. 等待 GitHub Pages 部署完成，访问：`https://syy0623.github.io/credit-card-fraud/`。
+
+以后更新实验结果时，重新运行 `python fraud_pipeline.py`，提交并推送 `outputs/` 中需要公开的分析结果和更新后的 `docs/index.html` 即可。不要提交原始 `creditcard.csv`、`.venv/` 或个人 IDE 配置。
+
+## 8. 自动化测试
+
+```bash
+python -m pytest -q
+```
+
+测试覆盖数据字段校验、缺失/无穷值校验、重复数据保留、指标计算、阈值选择、成本计算、分组切分隔离和阈值统计。
+
+## 9. 局限性
+
+1. 数据为公开脱敏数据，V1–V28 缺少可解释的业务语义。
+2. 完全重复特征组被限制在同一个数据子集中，但组级分层是近似方法；含冲突标签的特征组仍保留原始行和标签。
+3. 随机分层切分不能完全代表未来时间分布变化；时间外验证可作为后续独立稳健性研究。
+4. 公开数据缺少真实欺诈损失、人工审核成本和客户体验成本，成本分析仅为情景假设。
+5. 采样方法会改变训练数据类别比例，模型输出概率未经校准不能直接解释为真实风险概率。
+6. 本项目为离线建模研究，没有接入银行交易系统，不包含真实拦截、人工复核或线上监控。
